@@ -1,0 +1,44 @@
+name: Construir APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Verificar archivos del proyecto
+        run: |
+          for f in www/index.html assets/icon-only.png assets/icon-foreground.png assets/icon-background.png package.json capacitor.config.json; do
+            test -f "$f" || { echo "ERROR: falta el archivo $f. Sube TODO el contenido del ZIP al repositorio."; exit 1; }
+          done
+          test "$(wc -c < www/index.html)" -gt 25000 || { echo "ERROR: www/index.html está incompleto o cortado. Súbelo como archivo, no copiado y pegado."; exit 1; }
+          tail -c 30 www/index.html | grep -q "</html>" || { echo "ERROR: www/index.html no termina en </html>"; exit 1; }
+      - name: Instalar dependencias
+        run: npm install
+      - name: Crear proyecto Android
+        run: npx cap add android
+      - name: Generar iconos
+        run: npx capacitor-assets generate --android
+      - name: Sincronizar
+        run: npx cap sync android
+      - name: Compilar APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - name: Subir APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-finca-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
