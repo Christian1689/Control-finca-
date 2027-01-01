@@ -143,4 +143,73 @@ function form(){
  if(mod=='Animales')h+=`<label>Especie</label>${sel('es',Object.keys(CAT))}<label>Categoría (por defecto / lote sin caravanas)</label><select id="ca"></select><label>Sexo (por defecto / lote sin caravanas)</label>${sel('sx',['Macho','Hembra','No aplica'])}<label>Caravana, kg, categoría y sexo de cada animal</label><div id="rows"></div><button type="button" class="b s" onclick="addRow()">+ Agregar caravana</button><label>Kg por animal (solo si no usas caravanas)</label><input id="pk" type="number" step="any" min="0">${ct}`;
  if(mod=='Huevos')h+=ct;
  if(mod=='Insumos')h+=`<label>Producto</label>${sel('pr',Object.keys(INS))}<div class="g2"><div><label>Cantidad</label><input id="ct" type="number" step="any" min="0"></div><div><label>Unidad</label>${sel('un',['kg','bolsas','L'])}</div></div><label>Valor total</label><input id="vl" type="number" step="any" min="0">`;
- if(mod=='Sanidad')h+=`<label>Producto</label>${sel('pr',SAN)}<label>Aplicado a</label>${sel('es',['Ganado','Cerdos','Peces','Gallinas'])}<label>Próxima fecha (opcional)</label
+ if(mod=='Sanidad')h+=`<label>Producto</label>${sel('pr',SAN)}<label>Aplicado a</label>${sel('es',['Ganado','Cerdos','Peces','Gallinas'])}<label>Próxima fecha (opcional)</label><input id="px" type="date"><label>N.º de caravana(s) (opcional)</label><input id="cv">${ct.replace('Cantidad','Cantidad (animales/dosis)')}`;
+ if(mod=='Gastos')h+=`<label>Concepto</label>${sel('pr',GAS)}<div class="g2"><div><label>Período (mes)</label><input id="pe" type="month" value="${today().slice(0,7)}"></div><div><label>N.º de factura / recibo</label><input id="fa"></div></div><label>Monto pagado</label><input id="vl" type="number" step="any" min="0">`;
+ $('#f').innerHTML=h+nt;
+ if(mod=='Animales'){const fc=()=>{$('#ca').innerHTML=CAT[$('#es').value].map(c=>`<option>${c}</option>`).join('');document.querySelectorAll('.cg').forEach(x=>x.innerHTML=$('#ca').innerHTML)};$('#es').onchange=fc;fc();addRow()}
+ if(mod=='Insumos'){const fu=()=>$('#un').value=INS[$('#pr').value];$('#pr').onchange=fu;fu()}
+ if(mod=='Sanidad'){const fp=()=>{if($('#pr').value=='Aftosa'){const x=new Date($('#fe').value);x.setMonth(x.getMonth()+6);$('#px').value=x.toISOString().slice(0,10)}else $('#px').value=''};$('#pr').onchange=fp;$('#fe').onchange=fp;fp()}
+}
+function addRec(){
+ const g=i=>$('#'+i)?$('#'+i).value:'',tipo=g('tp');let cant=+g('ct');
+ const det=readRows();
+ if(det.length){const m=chkRows(det);if(m)return alert(m);cant=det.length}
+ if(!(cant>0)&&g('cv').trim())cant=g('cv').split(/[,;\s]+/).filter(Boolean).length;
+ if(mod=='Gastos'){cant=1;if(!(+g('vl')>0))return alert('Ingresa el monto pagado')}
+ if(!(cant>0))return alert('Ingresa una cantidad mayor a 0');
+ let item=mod=='Huevos'?'Huevos':g('pr'),sexo='',lote='';
+ if(mod=='Animales'){item=g('es')+' · '+g('ca');sexo=g('sx')}
+ if(mod=='Sanidad')lote=g('es');
+ {const dir=T[mod][tipo];
+  if(mod=='Animales'&&det.length){const bad=det.filter(x=>dir<0||tipo=='Pesaje'?net(x.c)<=0:dir>0&&net(x.c)>0).map(x=>x.c);
+   if(bad.length&&!confirm('Revisa estas caravanas: '+bad.join(', ')+(dir>0?' ya figuran en la finca.':' no figuran en la finca.')+' ¿Guardar igual?'))return}
+  else if(dir<0){const ex=stock()[key({m:mod,item,sexo})]||0;if(cant>ex&&!confirm('Solo hay '+ex+' de '+item+' en existencia y quieres sacar '+cant+'. ¿Guardar igual?'))return}}
+ const base={fecha:g('fe'),hora:g('ho'),m:mod,tipo,lote,per:g('pe'),fact:g('fa'),unidad:mod=='Insumos'?g('un'):mod=='Huevos'?'unid':'',prox:g('px'),nota:g('nt'),dir:T[mod][tipo]},val=+g('vl')||0;
+ let id=Date.now(),n=1;
+ if(mod=='Animales'&&det.length){
+  const gr={};det.forEach(x=>{const k=x.g+'|'+x.s;(gr[k]=gr[k]||[]).push({c:x.c,k:x.k})});
+  n=Object.keys(gr).length;
+  Object.entries(gr).forEach(([k,d])=>{const [cg,sx]=k.split('|');S.recs.push({...base,id:id++,item:g('es')+' · '+cg,sexo:sx,car:d.map(x=>x.c).join(', '),det:d,peso:0,cant:d.length,valor:+(val*d.length/det.length).toFixed(2)})})}
+ else S.recs.push({...base,id,item,sexo,car:det.length?det.map(x=>x.c).join(', '):g('cv').trim(),det,peso:det.length?0:(+g('pk')||0),cant,valor:val});
+ save();alert('Registro guardado'+(n>1?' ('+n+' grupos por categoría y sexo)':''));form();
+}
+const esp=r=>r.m=='Animales'?r.item.split(' · ')[0]:r.m=='Sanidad'?(r.lote||'—'):'—';
+const cat=r=>r.m=='Animales'?(r.item.split(' · ')[1]||''):r.item;
+const GR={'':'Sin agrupar',m:'Módulo',e:'Especie',k:'Categoría o producto',x:'Sexo',t:'Tipo',s:'Mes'};
+const gk={m:r=>r.m,e:esp,k:cat,x:r=>r.sexo||'—',t:r=>r.tipo,s:r=>r.fecha.slice(0,7)};
+const F0={d:'',h:'',m:'Todos',t:'Todos',e:'Todos',k:'Todos',x:'Todos',c:''};
+let flt={...F0,g:''};
+function filtered(){const F=flt;return S.recs.filter(r=>(!F.d||r.fecha>=F.d)&&(!F.h||r.fecha<=F.h)&&(F.m=='Todos'||r.m==F.m)&&(F.t=='Todos'||r.tipo==F.t)&&(F.e=='Todos'||esp(r)==F.e)&&(F.k=='Todos'||cat(r)==F.k)&&(F.x=='Todos'||r.sexo==F.x)&&(!F.c||(r.car||'').toLowerCase().includes(F.c.toLowerCase()))).sort((a,b)=>(b.fecha+b.hora).localeCompare(a.fecha+a.hora))}
+const uniq=f=>['Todos',...[...new Set(S.recs.map(f).filter(v=>v&&v!='—'))].sort((a,b)=>a.localeCompare(b))];
+function resumen(rs){
+ const o={};
+ rs.forEach(r=>{const k=gk[flt.g](r),a=o[k]||(o[k]={n:0,en:0,sa:0,kg:0,i:0,g:0}),f=fin([r]);a.n++;if(r.dir>0)a.en+=r.cant;if(r.dir<0)a.sa+=r.cant;if(r.m=='Animales')a.kg+=kt(r);a.i+=f.i;a.g+=f.g});
+ const ks=Object.keys(o).sort(),T0={n:0,en:0,sa:0,kg:0,i:0,g:0};
+ ks.forEach(k=>{for(const x in T0)T0[x]+=o[k][x]});
+ const row=(k,a,b)=>`<tr${b?' style="font-weight:700;background:#eef3ee"':''}><td>${esc(k)}</td><td class="n">${a.n}</td><td class="n">${money(a.en)}</td><td class="n">${money(a.sa)}</td><td class="n">${a.kg?money(a.kg):''}</td><td class="n">${money(a.i)}</td><td class="n">${money(a.g)}</td><td class="n ${a.i-a.g<0?'neg':'pos'}">${money(a.i-a.g)}</td></tr>`;
+ return `<div class="card"><h3>Resumen por ${GR[flt.g].toLowerCase()}</h3><div class="w"><table><tr><th>${GR[flt.g]}</th><th class="n">Reg.</th><th class="n">Entradas</th><th class="n">Salidas</th><th class="n">Kg</th><th class="n">Ingresos</th><th class="n">Gastos</th><th class="n">Balance</th></tr>${ks.map(k=>row(k,o[k])).join('')}${row('TOTAL',T0,1)}</table></div><small>Si no filtras por módulo, las cantidades suman unidades distintas (animales, kg, L, huevos).</small></div>`}
+function aplicar(){flt={d:$('#d').value,h:$('#h').value,m:$('#fm').value,t:$('#ft').value,e:$('#fe').value,k:$('#fk').value,x:$('#fx').value,c:$('#fc').value.trim(),g:$('#fg').value};inf()}
+function inf(){
+ const rs=filtered(),f=fin(rs);
+ $('#m').innerHTML=`<div class="card np"><h3>Filtros y categorías</h3><div class="g2"><div><label>Desde</label><input type="date" id="d" value="${flt.d}"></div><div><label>Hasta</label><input type="date" id="h" value="${flt.h}"></div></div><div class="g2"><div><label>Módulo</label>${sel('fm',['Todos',...Object.keys(T)],flt.m)}</div><div><label>Tipo</label>${sel('ft',uniq(r=>r.tipo),flt.t)}</div></div><div class="g2"><div><label>Especie</label>${sel('fe',uniq(esp),flt.e)}</div><div><label>Categoría / producto</label>${sel('fk',uniq(cat),flt.k)}</div></div><div class="g2"><div><label>Sexo</label>${sel('fx',['Todos','Macho','Hembra','No aplica'],flt.x)}</div><div><label>N.º de caravana</label><input id="fc" value="${esc(flt.c)}"></div></div><label>Agrupar el resumen por</label><select id="fg">${Object.entries(GR).map(([k,v])=>`<option value="${k}" ${k==flt.g?'selected':''}>${v}</option>`).join('')}</select><button class="b" onclick="aplicar()">Aplicar</button><button class="b s" onclick="flt={...F0,g:flt.g};inf()">Limpiar filtros</button><div class="g2"><button class="b s" onclick="csv()">Exportar CSV</button>${NAT?'':'<button class="b s" onclick="print()">Imprimir</button>'}</div></div>
+ ${flt.g?resumen(rs):''}
+ <div class="card"><h3>Informe detallado — ${esc(S.nombre)}</h3>${datos()}<div class="kpi"><div>Registros<b>${rs.length}</b></div><div>Ingresos<b class="pos">${money(f.i)}</b></div><div>Gastos<b class="neg">${money(f.g)}</b></div></div><p><small>Kg de animales en estos registros: <b>${money(rs.reduce((a,r)=>a+(r.m=='Animales'?kt(r):0),0))}</b></small></p><div class="w"><table><tr><th>Fecha</th><th>Hora</th><th>Módulo</th><th>Tipo</th><th>Especie</th><th>Categoría / producto</th><th>Sexo</th><th>Caravana</th><th class="n">Cant.</th><th class="n">Kg/an.</th><th class="n">Kg total</th><th class="n">Valor</th><th>Obs.</th><th class="np"></th></tr>${rs.map(r=>`<tr><td>${r.fecha}</td><td>${r.hora}</td><td>${r.m}</td><td>${r.tipo}</td><td>${esc(esp(r))}</td><td>${esc(cat(r))}${r.prox?'<br><small>próx. '+r.prox+'</small>':''}${r.per?'<br><small>período '+r.per+'</small>':''}${r.fact?'<br><small>fact. '+esc(r.fact)+'</small>':''}</td><td>${esc(r.sexo)}</td><td>${r.det&&r.det.length?r.det.map(x=>`<a href="#" onclick="openF('${esc(x.c)}');return false">${esc(x.c)}</a>`+(x.k?' · '+x.k+' kg':'')).join('<br>'):esc(r.car)}</td><td class="n">${r.m=='Gastos'?'':r.cant+' '+r.unidad}</td><td class="n">${kt(r)?money(kt(r)/r.cant):''}</td><td class="n">${kt(r)?money(kt(r)):''}</td><td class="n">${r.valor?money(r.valor):''}</td><td>${esc(r.nota)}</td><td class="np"><a href="#" onclick="eid=${r.id};tab='edit';view();return false">✏</a> <a href="#" onclick="del(${r.id});return false">🗑</a></td></tr>`).join('')}</table></div></div>`;
+}
+function del(id){if(confirm('¿Eliminar este registro?')){S.recs=S.recs.filter(r=>r.id!=id);save();inf()}}
+const NAT=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
+async function dl(name,txt,type){
+ if(NAT){try{const P=Capacitor.Plugins,r=await P.Filesystem.writeFile({path:name,data:txt,directory:'CACHE',encoding:'utf8'});await P.Share.share({title:name,dialogTitle:'Guardar o enviar el archivo',files:[r.uri]})}catch(e){const m=String(e&&e.message||e);if(!/cancel/i.test(m))alert('No se pudo guardar: '+m)}return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove()}
+function csv(){const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';dl('informe-finca-'+today()+'.csv','\uFEFF'+['Finca: '+S.nombre+' | '+meta()+'\nFecha,Hora,Módulo,Tipo,Especie,Categoría o producto,Sexo,Caravana,Cantidad,Unidad,Kg por animal,Kg total,Valor,Próxima,Observación'].concat(filtered().map(r=>[r.fecha,r.hora,r.m,r.tipo,esp(r),cat(r),r.sexo,r.det&&r.det.length?r.det.map(x=>x.c+':'+x.k+'kg').join(' | '):r.car,r.cant,r.unidad,kt(r)?kt(r)/r.cant:'',kt(r)||'',r.valor,r.prox,r.nota].map(q).join(','))).join('\n'),'text/csv')}
+function aj(){
+ const dias=S.lastBak?Math.floor((Date.now()-S.lastBak)/864e5):null;
+ $('#m').innerHTML=`<div class="card"><h3>Copia de seguridad de ${esc(S.nombre)}</h3>${dias===null||dias>7?'<div class="alert">⚠️ Hace tiempo que no haces una copia. Guárdala ahora.</div>':'<p>Última copia: hace '+dias+' día(s).</p>'}${NAT?'<p>Se abrirá el menú de Android para guardar la copia: elige <b>Archivos</b> o <b>Guardar en el dispositivo</b>, Drive o WhatsApp.</p>':'<p>Se guarda en la carpeta <b>Descargas</b> de la memoria interna del dispositivo.</p>'}<button class="b" onclick="bak()">Guardar copia en el dispositivo</button><p><small>Cada finca tiene su propia copia, independiente de las demás.</small></p><label>Restaurar desde un archivo de copia (reemplaza esa finca o la agrega si no existe)</label><input type="file" accept="*/*" onchange="rest(this)"></div>
+ <div class="card"><h3>Datos de la finca</h3><label>Nombre</label><input id="nn" value="${esc(S.nombre)}"><div class="g2"><div><label>Localidad</label><input id="nl" value="${esc(S.localidad)}"></div><div><label>Departamento</label><input id="nd" value="${esc(S.departamento)}"></div></div><div class="g2"><div><label>N.º de finca</label><input id="nfi" value="${esc(S.nfinca)}"></div><div><label>Código del establecimiento</label><input id="nce" value="${esc(S.cestab)}"></div></div><label>Código nuevo (vacío = no cambiar)</label><input id="nc" type="password"><button class="b" onclick="cfg()">Guardar cambios</button><button class="b s" onclick="ok=false;S=null;view()">Cerrar sesión / cambiar de finca</button><button class="b r" onclick="delFinca()">Eliminar esta finca</button></div>`;
+}
+function bak(){S.lastBak=Date.now();save();dl('respaldo-'+S.nombre.replace(/[^\w]+/g,'-')+'-'+today()+'.json',JSON.stringify(S),'application/json');aj()}
+function rest(i){const f=i.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.recs||!d.nombre)throw 0;d.id=d.id||uid();const ex=DB.fincas.findIndex(x=>x.id==d.id);
+ if(confirm(ex>=0?'Se reemplazarán los datos de la finca "'+DB.fincas[ex].nombre+'" por esta copia ('+d.recs.length+' registros). ¿Continuar?':'Se agregará la finca "'+d.nombre+'" desde la copia ('+d.recs.length+' registros). ¿Continuar?')){if(ex>=0)DB.fincas[ex]=d;else DB.fincas.push(d);save();S=null;ok=false;selId=d.id;view()}}catch(e){alert('Archivo no válido')}};r.readAsText(f)}
+function delFinca(){if(confirm('Se eliminarán TODOS los datos de "'+S.nombre+'". Haz antes una copia de seguridad. ¿Continuar?')&&confirm('¿Seguro? Esta acción no se puede deshacer.')){DB.fincas=DB.fincas.filter(f=>f!==S);save();S=null;ok=false;selId='';view()}}
+function cfg(){const n=$('#nn').value.trim(),c=$('#nc').value;if(n)S.nombre=n;S.localidad=$('#nl').value.trim();S.departamento=$('#nd').value.trim();S.nfinca=$('#nfi').value.trim();S.cestab=$('#nce').value.trim();if(c){if(c.length<4)return alert('Mínimo 4 caracteres');if(DB.fincas.some(f=>f!==S&&f.codigo===c))return alert('Ese código ya lo usa otra finca.');S.codigo=c}save();view()}
+view();
+</script></body></html>
